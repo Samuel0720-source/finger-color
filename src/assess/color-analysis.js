@@ -115,7 +115,12 @@ export function analyzeColorRecording(rows, events, baseline = null) {
     const blue = phase('Bluer');
     // Red counts only once warming has started (it is the rewarming phase).
     const red = phase('Redder', tWarm ?? -Infinity);
-    const involved = peak.score >= PHASE_MIN;
+    // A finger counts as changed only if 2 of 3 neighbouring samples reach PHASE_MIN (the same rule as the phases).
+    // Using the single highest sample let one noisy frame mark a healthy finger: 176 of 3,200 healthy people in the
+    // 10,000-person simulation, mostly under warm indoor light.
+    let sustained = false;
+    for (let i = 1; i < tips.length - 1 && !sustained; i++) sustained = tips.slice(i - 1, i + 2).filter((p) => p.score >= PHASE_MIN).length >= 2;
+    const involved = sustained;
     const border = involved && peak.prox !== null && peak.prox < BORDER_RATIO * peak.score;
     perFinger[f] = { peak: peak.score, pale, blue, red, involved, border, borderMeasured: peak.prox !== null };
   }

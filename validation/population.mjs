@@ -22,15 +22,26 @@ import * as trigger from '../src/assess/trigger.js';
 import * as carpal from '../src/assess/carpal.js';
 
 const FINGERS = ['thumb', 'index', 'middle', 'ring', 'pinky'];
-const N = 50;
+// Number of people: 50 by default (the published table); `--n 5000` for a large run.
+const nArg = process.argv.indexOf('--n');
+const N = nArg > 0 ? Math.max(50, parseInt(process.argv[nArg + 1], 10) || 50) : 50;
+// Truth mix per 50 people, scaled to N (rounding remainder goes to the first category).
+const scaled = (counts) => {
+  const per = counts.map(([v, c]) => [v, Math.round((c * N) / 50)]);
+  per[0][1] += N - per.reduce((a, [, c]) => a + c, 0);
+  return per.flatMap(([v, c]) => Array(c).fill(v));
+};
 
 // ---------- Seeded random numbers (same people every run) ----------
-let seed = 20261103;
+// --seed picks a different set of people (a held-out check after tuning on the default seed).
+const seedArg = process.argv.indexOf('--seed');
+const BASE_SEED = seedArg > 0 ? parseInt(process.argv[seedArg + 1], 10) : 20261103;
+let seed = BASE_SEED;
 const rand = () => ((seed = (seed * 48271) % 2147483647) / 2147483647);
 // Each person and each step gets its own random stream, so changing the app (or one person) never changes
 // the noise or answer mistakes of anyone else. That makes before/after comparisons fair.
 const reseed = (id, step) => {
-  seed = (20261103 + id * 7919 + step * 104729) % 2147483647;
+  seed = (BASE_SEED + id * 7919 + step * 104729) % 2147483647;
   for (let i = 0; i < 5; i++) rand();
 };
 const gauss = () => Math.sqrt(-2 * Math.log(rand() + 1e-12)) * Math.cos(2 * Math.PI * rand());
@@ -177,9 +188,9 @@ function reachCamera(p, ideal = false) {
 // ---------- People ----------
 const AGES = ['18-29', '30-44', '45-59', '60-74', '75+'];
 function makePeople() {
-  const raynaudTruth = shuffle([...Array(16).fill('none'), ...Array(14).fill('primary'), ...Array(8).fill('primary-white-red'), ...Array(12).fill('secondary')]);
-  const triggerTruth = shuffle([...Array(18).fill('none'), ...Array(8).fill('I'), ...Array(12).fill('II'), ...Array(8).fill('III'), ...Array(4).fill('IV')]);
-  const carpalTruth = shuffle([...Array(16).fill('none'), ...Array(12).fill('mild'), ...Array(12).fill('moderate'), ...Array(10).fill('severe')]);
+  const raynaudTruth = shuffle(scaled([['none', 16], ['primary', 14], ['primary-white-red', 8], ['secondary', 12]]));
+  const triggerTruth = shuffle(scaled([['none', 18], ['I', 8], ['II', 12], ['III', 8], ['IV', 4]]));
+  const carpalTruth = shuffle(scaled([['none', 16], ['mild', 12], ['moderate', 12], ['severe', 10]]));
   const lights = Object.keys(LIGHTS);
   return Array.from({ length: N }, (_, i) => {
     const age = AGES[i % AGES.length];
@@ -383,7 +394,7 @@ function compare(cond) {
 const summary = {};
 const lines = [];
 const out = (s = '') => lines.push(s);
-out(`Simulated population test: ${N} synthetic people (seed 20261103)`);
+out(`Simulated population test: ${N} synthetic people (seed ${BASE_SEED})`);
 out('Reference = app criteria with perfect information. App = same criteria with realistic answers and camera noise.');
 out('');
 for (const cond of ['raynaud', 'trigger', 'carpal']) {
@@ -394,8 +405,8 @@ for (const cond of ['raynaud', 'trigger', 'carpal']) {
   summary[cond].underCause = byCause(c.under);
   summary[cond].overCause = byCause(c.over);
   out(`   cause of under-triage: ${byCause(c.under)} | over-triage: ${byCause(c.over)}`);
-  for (const x of c.under) out(`   UNDER #${x.person.id} skin ${x.person.skin}, ${x.person.light}, ${x.person.age}${x.person.stiff ? ', stiff fingers' : ''}: truth ${x.truth}, reference ${x.reference} -> app ${x.app} [${x.cause}]${x.note ? ' (' + x.note.slice(0, 50) + ')' : ''}`);
-  for (const x of c.over.filter((o) => o.cause !== 'answers')) out(`   over  #${x.person.id} skin ${x.person.skin}, ${x.person.light}, ${x.person.age}${x.person.stiff ? ', stiff fingers' : ''}: truth ${x.truth}, reference ${x.reference} -> app ${x.app} [${x.cause}]`);
+  for (const x of N > 50 ? [] : c.under) out(`   UNDER #${x.person.id} skin ${x.person.skin}, ${x.person.light}, ${x.person.age}${x.person.stiff ? ', stiff fingers' : ''}: truth ${x.truth}, reference ${x.reference} -> app ${x.app} [${x.cause}]${x.note ? ' (' + x.note.slice(0, 50) + ')' : ''}`);
+  for (const x of (N > 50 ? [] : c.over).filter((o) => o.cause !== 'answers')) out(`   over  #${x.person.id} skin ${x.person.skin}, ${x.person.light}, ${x.person.age}${x.person.stiff ? ', stiff fingers' : ''}: truth ${x.truth}, reference ${x.reference} -> app ${x.app} [${x.cause}]`);
 }
 
 // Camera-only checks, by subgroup.
@@ -482,4 +493,6 @@ for (const skin of [1, 2, 3, 4, 5, 6]) {
   out(`   type ${skin}: daylight ${cells[0]}/10, warm indoor ${cells[1]}/10, cool office ${cells[2]}/10`);
 }
 console.log(lines.join('\n'));
-if (!process.argv.includes('--no-save')) writeFileSync(new URL('./population-results.json', import.meta.url), JSON.stringify({ seed: 20261103, scope: 'Synthetic people and skin optics; reference is the app criteria with perfect information, not clinical diagnosis.', summary, people: results }, null, 2) + '\n');
+const outArg = process.argv.indexOf('--out');
+const outPath = outArg > 0 ? process.argv[outArg + 1] : N === 50 ? new URL('./population-results.json', import.meta.url) : null;
+if (!process.argv.includes('--no-save') && outPath) writeFileSync(outPath, JSON.stringify({ seed: BASE_SEED, scope: 'Synthetic people and skin optics; reference is the app criteria with perfect information, not clinical diagnosis.', summary, people: results }, null, 2) + '\n');

@@ -64,3 +64,48 @@ Over-triage (app more urgent) rose for Raynaud's from 3 to 7. All of it comes fr
 - **Dim light.** All 12 trigger-finger tests in dim light failed the quality gate, which needs 25+ fps and no gap over 100 ms. They were not scored rather than scored wrongly, but these users need brighter light.
 - **Stiff fingers.** Arthritis-like stiffness can stop the thumb reaching the little finger, which the app reads as possible thumb weakness. The explanation now mentions joint stiffness. A doctor tells these apart.
 - **One wrong answer to a warning-sign question escalates the advice.** This is by design: warning signs should not need two answers to count.
+
+---
+
+# Large simulated population test — 2026-11-28
+
+`npm run population -- --n 10000` (any size; default 50) and `--seed <n>` for a different set of people.
+The 50-person run hid three problems that only show up at scale. Each fix was chosen on the default seed
+(20261103) and then checked once on 10,000 different people (seed 777001) that were not used for tuning.
+
+| Measurement (10,000 people) | Before | After, tuning seed | After, held-out seed |
+|---|---|---|---|
+| Raynaud's: healthy people with a false color change | 176 / 3,200 (5.5%) | 2 / 3,200 | **0 / 3,200** |
+| Trigger finger: catching seen in grade II (normal light) | 1,538 / 1,797 (85.6%) | 1,720 / 1,797 (95.7%) | **1,739 / 1,807 (96.2%)** |
+| Trigger finger: healthy people wrongly flagged | 0 / 2,714 | 0 / 2,714 | **0 / 2,697** |
+
+## What was wrong and what changed
+
+1. **One noisy frame could mark a healthy finger as changed.** Color phases needed 2 of 3 neighbouring samples,
+   but "finger involved" used the single highest sample of a 170 s recording. Under warm indoor light (exposure
+   drift) the maximum of that noise crossed the threshold of 6 in 5.5% of healthy people. "Involved" now uses
+   the same 2-of-3 rule (`src/assess/color-analysis.js`).
+2. **Thumb catches were missed.** All 259 missed catches were thumbs (70% of grade II thumbs). The thumb's IP joint
+   moves through about half the arc of a finger's PIP joint, so the fixed 25° snap was larger than the thumb could
+   produce. The snap now scales with that finger's own range in the recording: 0.5 × (95th − 5th percentile angle),
+   between 18° and 25° (`src/tests/trigger-test.js`). A sweep on 5,000 people:
+
+   | Fraction, floor | Catching seen | Healthy flagged |
+   |---|---|---|
+   | 0.40, 15° | 96.8% | 11 / 1,355 |
+   | 0.40, 18° | 96.6% | 4 / 1,355 |
+   | 0.45, 18° | 96.6% | 3 / 1,355 |
+   | **0.50, 18° (chosen)** | **96.5%** | **1 / 1,355** |
+   | 0.55, 20° | 95.7% | 1 / 1,355 |
+
+## Still open
+
+- **Stiff thumbs.** Every remaining missed catch is a stiff (arthritis-like) thumb whose whole range is about 24°;
+  its snap is smaller than tracking jitter, so it cannot be separated from noise without false flags.
+- **Blue phase on the darkest skin.** Type VI: 431 / 666 (tuning seed) and 384 / 639 (held-out) blue phases seen,
+  against 100% on types I–IV. Unchanged; it needs real recordings before the threshold is touched.
+- **Under-triage from answers.** About 3.5% of people per condition, almost all from wrong or "not sure" answers
+  to the symptom questions rather than from the camera.
+
+These are simulated people and a model of skin optics. The numbers find weaknesses in the code; they are not
+sensitivity or specificity on patients.
