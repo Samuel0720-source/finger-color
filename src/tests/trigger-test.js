@@ -3,6 +3,12 @@ import { smooth } from '../recovery.js';
 export const STUCK_RANGE = 8; // degrees: moved less than this during MIN_STUCK_MS = finger is stuck
 export const MIN_STUCK_MS = 150;
 export const SNAP_DEG = 25; // degrees gained...
+// The thumb's IP joint moves through a much smaller arc than the finger PIP joints (about 45° vs 85° in the
+// simulated population), so a fixed 25° snap missed 70% of simulated thumb catches. The snap a catch needs is
+// therefore SNAP_FRACTION of that finger's own range in the recording, never more than SNAP_DEG and never
+// less than SNAP_MIN_DEG (so tracking jitter cannot pass as a snap).
+export const SNAP_FRACTION = 0.5;
+export const SNAP_MIN_DEG = 18;
 export const SNAP_MS = 120; // ...within this time after being stuck = finger snapped open
 export const FIST_LOOKBACK_MS = 1500; // look this far back for the bottom of the fist
 export const ABOVE_FIST_DEG = 15; // a catch pause must sit at least this far above that bottom
@@ -25,8 +31,17 @@ export function cycleLimits(openRef) {
 
 // samples: [{ t: ms, angle: degrees }, ...] for one finger
 // Checks a whole time window instead of two frames, because the model wobbles a few degrees every frame.
+// Range of motion in this recording: 95th minus 5th percentile, so single outlier frames do not count.
+export function snapNeeded(samples) {
+  const a=samples.map(s=>s.angle).filter(Number.isFinite).sort((p,q)=>p-q);
+  if(a.length<10)return SNAP_DEG;
+  const range=a[Math.floor(a.length*.95)]-a[Math.floor(a.length*.05)];
+  return Math.min(SNAP_DEG,Math.max(SNAP_MIN_DEG,SNAP_FRACTION*range));
+}
+
 export function findCatches(samples) {
   const catches=[];
+  const snapDeg=snapNeeded(samples);
   let lastStuck=null, start=0, lastEvent=-Infinity;
   for(let i=0;i<samples.length;i++){
     const now=samples[i];
@@ -47,8 +62,8 @@ export function findCatches(samples) {
       const gained=now.angle-lastStuck.angle;
       // Do not treat a one-frame spike that immediately reverses as an event.
       const next=samples[i+1];
-      const confirmed=next&&next.t>now.t&&next.t-now.t<=100&&next.angle>=lastStuck.angle+SNAP_DEG*.8;
-      if(gained>=SNAP_DEG&&confirmed&&now.t-lastEvent>=350){
+      const confirmed=next&&next.t>now.t&&next.t-now.t<=100&&next.angle>=lastStuck.angle+snapDeg*.8;
+      if(gained>=snapDeg&&confirmed&&now.t-lastEvent>=350){
         catches.push({t:now.t,angle:lastStuck.angle,pauseMs:lastStuck.pauseMs,deltaDeg:gained,snapMs:now.t-lastStuck.t,speed:gained/((now.t-lastStuck.t)/1000)});
         lastEvent=now.t;lastStuck=null;
       }

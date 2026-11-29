@@ -22,15 +22,26 @@ import * as trigger from '../src/assess/trigger.js';
 import * as carpal from '../src/assess/carpal.js';
 
 const FINGERS = ['thumb', 'index', 'middle', 'ring', 'pinky'];
-const N = 50;
+// Number of people: 50 by default (the published table); `--n 5000` for a large run.
+const nArg = process.argv.indexOf('--n');
+const N = nArg > 0 ? Math.max(50, parseInt(process.argv[nArg + 1], 10) || 50) : 50;
+// Truth mix per 50 people, scaled to N (rounding remainder goes to the first category).
+const scaled = (counts) => {
+  const per = counts.map(([v, c]) => [v, Math.round((c * N) / 50)]);
+  per[0][1] += N - per.reduce((a, [, c]) => a + c, 0);
+  return per.flatMap(([v, c]) => Array(c).fill(v));
+};
 
 // ---------- Seeded random numbers (same people every run) ----------
-let seed = 20261103;
+// --seed picks a different set of people (a held-out check after tuning on the default seed).
+const seedArg = process.argv.indexOf('--seed');
+const BASE_SEED = seedArg > 0 ? parseInt(process.argv[seedArg + 1], 10) : 20261103;
+let seed = BASE_SEED;
 const rand = () => ((seed = (seed * 48271) % 2147483647) / 2147483647);
 // Each person and each step gets its own random stream, so changing the app (or one person) never changes
 // the noise or answer mistakes of anyone else. That makes before/after comparisons fair.
 const reseed = (id, step) => {
-  seed = (20261103 + id * 7919 + step * 104729) % 2147483647;
+  seed = (BASE_SEED + id * 7919 + step * 104729) % 2147483647;
   for (let i = 0; i < 5; i++) rand();
 };
 const gauss = () => Math.sqrt(-2 * Math.log(rand() + 1e-12)) * Math.cos(2 * Math.PI * rand());
@@ -177,9 +188,9 @@ function reachCamera(p, ideal = false) {
 // ---------- People ----------
 const AGES = ['18-29', '30-44', '45-59', '60-74', '75+'];
 function makePeople() {
-  const raynaudTruth = shuffle([...Array(16).fill('none'), ...Array(14).fill('primary'), ...Array(8).fill('primary-white-red'), ...Array(12).fill('secondary')]);
-  const triggerTruth = shuffle([...Array(18).fill('none'), ...Array(8).fill('I'), ...Array(12).fill('II'), ...Array(8).fill('III'), ...Array(4).fill('IV')]);
-  const carpalTruth = shuffle([...Array(16).fill('none'), ...Array(12).fill('mild'), ...Array(12).fill('moderate'), ...Array(10).fill('severe')]);
+  const raynaudTruth = shuffle(scaled([['none', 16], ['primary', 14], ['primary-white-red', 8], ['secondary', 12]]));
+  const triggerTruth = shuffle(scaled([['none', 18], ['I', 8], ['II', 12], ['III', 8], ['IV', 4]]));
+  const carpalTruth = shuffle(scaled([['none', 16], ['mild', 12], ['moderate', 12], ['severe', 10]]));
   const lights = Object.keys(LIGHTS);
   return Array.from({ length: N }, (_, i) => {
     const age = AGES[i % AGES.length];
@@ -318,6 +329,34 @@ function cause(ref, app, answersOnly, cameraOnly) {
 const median = (xs) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)];
 const people = makePeople();
 const results = [];
+// --bench: time only the color analysis (one sample = one finger in one frame), single thread
+const bench = { ms: 0, samples: 0, recordings: 0 };
+// --features <path>: one CSV row per finger of every scored Raynaud's recording (for model training, see
+// analysis/train_finger_model.py). Label = the finger is truly involved; rule = the app's own decision.
+const featArg = process.argv.indexOf('--features');
+const featRows = featArg > 0 ? ['id,skin,light,finger,truth,rule,peak,trio_max,p90,mean,frac_over,n,noise,pale,blue,red,truth_blue,blue_trio,cold_dL,cold_da,cold_db'] : null;
+const fingerFeatures = (p, real) => {
+  for (const f of FINGERS) {
+    const sc = real.rows.filter((r) => r.finger === f).sort((x, y) => +x.t - +y.t).map((r) => +r.change_score);
+    if (!sc.length) continue;
+    const sorted = [...sc].sort((x, y) => x - y);
+    let trio = 0; // best 2nd-highest score in any 3 neighbouring samples (what a 2-of-3 rule sees)
+    for (let i = 1; i < sc.length - 1; i++) trio = Math.max(trio, [sc[i - 1], sc[i], sc[i + 1]].sort((x, y) => x - y)[1]);
+    const pf = real.fingers[f];
+    const fr = real.rows.filter((r) => r.finger === f).sort((x, y) => +x.t - +y.t);
+    const bs = fr.map((r) => (r.label === 'Bluer' ? +r.change_score : 0));
+    let blueTrio = 0; // what the 2-of-3 blue rule sees
+    for (let i = 1; i < bs.length - 1; i++) blueTrio = Math.max(blueTrio, [bs[i - 1], bs[i], bs[i + 1]].sort((x, y) => x - y)[1]);
+    const cold = fr.filter((r) => +r.t >= 15 && +r.t < 45); // the blue part of an episode (bloodAt: blue until 45 s)
+    featRows.push([p.id, p.skin, `"${p.lightName}"`, f, p.raynaud.fingers.includes(f) ? 1 : 0, pf.involved ? 1 : 0,
+      pf.peak.toFixed(3), trio.toFixed(3), sorted[Math.floor(0.9 * (sorted.length - 1))].toFixed(3),
+      (sc.reduce((a, b) => a + b, 0) / sc.length).toFixed(3), (sc.filter((x) => x >= 6).length / sc.length).toFixed(3),
+      sc.length, (real.noise?.[f] ?? NaN).toFixed(3), +pf.pale, +pf.blue, +pf.red,
+      +(p.raynaud.fingers.includes(f) && p.raynaud.phases.includes('blue')), blueTrio.toFixed(3),
+      ...['palm_dL', 'palm_da', 'palm_db'].map((k) => median(cold.map((r) => +r[k]).filter(Number.isFinite)) ?? 0).map((v) => (+v).toFixed(3)),
+    ].join(','));
+  }
+};
 
 for (const p of people) {
   const row = { id: p.id, skin: p.skin, light: p.lightName, age: p.age, hand: p.handSize < 0.9 ? 'small' : p.handSize > 1.1 ? 'large' : 'medium', stiff: p.stiff };
@@ -325,7 +364,13 @@ for (const p of people) {
   // Raynaud's: people with Raynaud's record one episode in episode mode; healthy people record a cold hand that does not change.
   reseed(p.id, 1);
   const ideal = analyzeColorRecording(colorRows(p, true), [{ type: 'warm_start', t: '45' }], null);
-  const real = analyzeColorRecording(colorRows(p, false), [{ type: 'warm_start', t: '45' }], null);
+  const realRows = colorRows(p, false);
+  const t0 = performance.now();
+  const real = analyzeColorRecording(realRows, [{ type: 'warm_start', t: '45' }], null);
+  bench.ms += performance.now() - t0;
+  bench.samples += realRows.length;
+  bench.recordings += 1;
+  if (featRows && real.ok) fingerFeatures(p, real);
   reseed(p.id, 2);
   const perfectR = raynaudAnswers(p, false);
   const realisticR = raynaudAnswers(p, true);
@@ -383,7 +428,7 @@ function compare(cond) {
 const summary = {};
 const lines = [];
 const out = (s = '') => lines.push(s);
-out(`Simulated population test: ${N} synthetic people (seed 20261103)`);
+out(`Simulated population test: ${N} synthetic people (seed ${BASE_SEED})`);
 out('Reference = app criteria with perfect information. App = same criteria with realistic answers and camera noise.');
 out('');
 for (const cond of ['raynaud', 'trigger', 'carpal']) {
@@ -394,8 +439,8 @@ for (const cond of ['raynaud', 'trigger', 'carpal']) {
   summary[cond].underCause = byCause(c.under);
   summary[cond].overCause = byCause(c.over);
   out(`   cause of under-triage: ${byCause(c.under)} | over-triage: ${byCause(c.over)}`);
-  for (const x of c.under) out(`   UNDER #${x.person.id} skin ${x.person.skin}, ${x.person.light}, ${x.person.age}${x.person.stiff ? ', stiff fingers' : ''}: truth ${x.truth}, reference ${x.reference} -> app ${x.app} [${x.cause}]${x.note ? ' (' + x.note.slice(0, 50) + ')' : ''}`);
-  for (const x of c.over.filter((o) => o.cause !== 'answers')) out(`   over  #${x.person.id} skin ${x.person.skin}, ${x.person.light}, ${x.person.age}${x.person.stiff ? ', stiff fingers' : ''}: truth ${x.truth}, reference ${x.reference} -> app ${x.app} [${x.cause}]`);
+  for (const x of N > 50 ? [] : c.under) out(`   UNDER #${x.person.id} skin ${x.person.skin}, ${x.person.light}, ${x.person.age}${x.person.stiff ? ', stiff fingers' : ''}: truth ${x.truth}, reference ${x.reference} -> app ${x.app} [${x.cause}]${x.note ? ' (' + x.note.slice(0, 50) + ')' : ''}`);
+  for (const x of (N > 50 ? [] : c.over).filter((o) => o.cause !== 'answers')) out(`   over  #${x.person.id} skin ${x.person.skin}, ${x.person.light}, ${x.person.age}${x.person.stiff ? ', stiff fingers' : ''}: truth ${x.truth}, reference ${x.reference} -> app ${x.app} [${x.cause}]`);
 }
 
 // Camera-only checks, by subgroup.
@@ -482,4 +527,12 @@ for (const skin of [1, 2, 3, 4, 5, 6]) {
   out(`   type ${skin}: daylight ${cells[0]}/10, warm indoor ${cells[1]}/10, cool office ${cells[2]}/10`);
 }
 console.log(lines.join('\n'));
-if (!process.argv.includes('--no-save')) writeFileSync(new URL('./population-results.json', import.meta.url), JSON.stringify({ seed: 20261103, scope: 'Synthetic people and skin optics; reference is the app criteria with perfect information, not clinical diagnosis.', summary, people: results }, null, 2) + '\n');
+const outArg = process.argv.indexOf('--out');
+const outPath = outArg > 0 ? process.argv[outArg + 1] : N === 50 ? new URL('./population-results.json', import.meta.url) : null;
+if (!process.argv.includes('--no-save') && outPath) writeFileSync(outPath, JSON.stringify({ seed: BASE_SEED, scope: 'Synthetic people and skin optics; reference is the app criteria with perfect information, not clinical diagnosis.', summary, people: results }, null, 2) + '\n');
+
+if (featRows) writeFileSync(process.argv[featArg + 1], featRows.join('\n') + '\n');
+if (process.argv.includes('--bench')) {
+  const frames = bench.samples / 5;
+  console.error(`color analysis: ${bench.recordings} recordings, ${frames} frames in ${(bench.ms / 1000).toFixed(2)} s = ${Math.round(frames / (bench.ms / 1000))} frames/s, ${(bench.ms / bench.recordings).toFixed(2)} ms per recording (single thread)`);
+}
