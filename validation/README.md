@@ -109,3 +109,40 @@ The 50-person run hid three problems that only show up at scale. Each fix was ch
 
 These are simulated people and a model of skin optics. The numbers find weaknesses in the code; they are not
 sensitivity or specificity on patients.
+
+---
+
+# Seeing the blue phase on dark skin: rule vs trained model — 2026-11-29
+
+The open problem above: melanin shrinks the blue change, so the rule (2 of 3 frames ≥ 6 in the blue direction) misses
+blue phases on dark skin. Measured on 10,000 simulated people with the per-finger export below, the rule caught
+**36%** of real blue phases on Fitzpatrick VI and 87% on V (100% on I–III).
+
+An XGBoost classifier was trained on per-finger color features (blue score the rule sees, the median CIELAB change
+during the cold part of the episode, peak change, noise, skin type, light) of 10,000 simulated people (default seed),
+with its threshold set on those training people to keep false alarms under 0.5%. It was then tested once on
+10,000 different people (seed 777001):
+
+| Held-out, involved fingers | Rule | XGBoost |
+|---|---|---|
+| Blue phase caught, all skin types | 87.1% | **100%** |
+| Blue phase caught, Fitzpatrick VI | 36.0% | **100%** |
+| Blue phase caught, Fitzpatrick V | 86.7% | **100%** |
+| False alarms (white-red-only fingers called blue) | 0.03% (1 / 3,876) | 0.03% (1 / 3,876) |
+| F1 | 0.931 | **1.000** |
+
+What it means: in this skin-optics model the blue change on dark skin is still there, just below the fixed threshold
+of 6, and a model that knows the skin type can find it. It does **not** show the app would see it on real dark skin:
+the simulator's skin and noise are simple, and a perfect held-out score mostly says the simulated signal is clean.
+The app keeps the rule until real recordings on Fitzpatrick V–VI exist. Results: `blue-model-results.json`.
+
+    node validation/population.mjs --n 10000 --no-save --features data/train.csv
+    node validation/population.mjs --n 10000 --seed 777001 --no-save --features data/test.csv
+    python analysis/train_blue_model.py data/train.csv data/test.csv
+
+## Speed of the color analysis
+
+`node validation/population.mjs --n 10000 --no-save --bench` times only `analyzeColorRecording` on the 10,000
+recordings (171 frames of 5 fingers each): **about 280,000 frames per second on one core** (0.6 ms per recording;
+270K–285K over 3 runs, 2-vCPU Linux, Node 22). A phone camera gives 30 frames per second, so analysis is far from the
+bottleneck; hand tracking is.

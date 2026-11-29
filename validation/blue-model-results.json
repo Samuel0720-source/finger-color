@@ -1,0 +1,52 @@
+{
+ "train_people": 7502,
+ "test_people": 7498,
+ "train_fingers": 15899,
+ "test_fingers": 15786,
+ "threshold": 0.0002735181583481133,
+ "fit_seconds": 0.09,
+ "rule": {
+  "recall": 0.8713685978169605,
+  "precision": 0.9999036516042008,
+  "f1": 0.9312216788550406,
+  "false_alarm_rate": 0.00025799793601651185
+ },
+ "model": {
+  "recall": 1.0,
+  "precision": 0.9999160439929476,
+  "f1": 0.9999580202342471,
+  "false_alarm_rate": 0.00025799793601651185
+ },
+ "by_skin": {
+  "1": {
+   "blue_fingers": 2005,
+   "rule_recall": 1.0,
+   "model_recall": 1.0
+  },
+  "2": {
+   "blue_fingers": 1881,
+   "rule_recall": 1.0,
+   "model_recall": 1.0
+  },
+  "3": {
+   "blue_fingers": 2021,
+   "rule_recall": 1.0,
+   "model_recall": 1.0
+  },
+  "4": {
+   "blue_fingers": 2044,
+   "rule_recall": 0.9897260273972602,
+   "model_recall": 1.0
+  },
+  "5": {
+   "blue_fingers": 2015,
+   "rule_recall": 0.8674937965260546,
+   "model_recall": 1.0
+  },
+  "6": {
+   "blue_fingers": 1944,
+   "rule_recall": 0.360082304526749,
+   "model_recall": 1.0
+  }
+ }
+}

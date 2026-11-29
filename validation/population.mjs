@@ -329,6 +329,34 @@ function cause(ref, app, answersOnly, cameraOnly) {
 const median = (xs) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)];
 const people = makePeople();
 const results = [];
+// --bench: time only the color analysis (one sample = one finger in one frame), single thread
+const bench = { ms: 0, samples: 0, recordings: 0 };
+// --features <path>: one CSV row per finger of every scored Raynaud's recording (for model training, see
+// analysis/train_finger_model.py). Label = the finger is truly involved; rule = the app's own decision.
+const featArg = process.argv.indexOf('--features');
+const featRows = featArg > 0 ? ['id,skin,light,finger,truth,rule,peak,trio_max,p90,mean,frac_over,n,noise,pale,blue,red,truth_blue,blue_trio,cold_dL,cold_da,cold_db'] : null;
+const fingerFeatures = (p, real) => {
+  for (const f of FINGERS) {
+    const sc = real.rows.filter((r) => r.finger === f).sort((x, y) => +x.t - +y.t).map((r) => +r.change_score);
+    if (!sc.length) continue;
+    const sorted = [...sc].sort((x, y) => x - y);
+    let trio = 0; // best 2nd-highest score in any 3 neighbouring samples (what a 2-of-3 rule sees)
+    for (let i = 1; i < sc.length - 1; i++) trio = Math.max(trio, [sc[i - 1], sc[i], sc[i + 1]].sort((x, y) => x - y)[1]);
+    const pf = real.fingers[f];
+    const fr = real.rows.filter((r) => r.finger === f).sort((x, y) => +x.t - +y.t);
+    const bs = fr.map((r) => (r.label === 'Bluer' ? +r.change_score : 0));
+    let blueTrio = 0; // what the 2-of-3 blue rule sees
+    for (let i = 1; i < bs.length - 1; i++) blueTrio = Math.max(blueTrio, [bs[i - 1], bs[i], bs[i + 1]].sort((x, y) => x - y)[1]);
+    const cold = fr.filter((r) => +r.t >= 15 && +r.t < 45); // the blue part of an episode (bloodAt: blue until 45 s)
+    featRows.push([p.id, p.skin, `"${p.lightName}"`, f, p.raynaud.fingers.includes(f) ? 1 : 0, pf.involved ? 1 : 0,
+      pf.peak.toFixed(3), trio.toFixed(3), sorted[Math.floor(0.9 * (sorted.length - 1))].toFixed(3),
+      (sc.reduce((a, b) => a + b, 0) / sc.length).toFixed(3), (sc.filter((x) => x >= 6).length / sc.length).toFixed(3),
+      sc.length, (real.noise?.[f] ?? NaN).toFixed(3), +pf.pale, +pf.blue, +pf.red,
+      +(p.raynaud.fingers.includes(f) && p.raynaud.phases.includes('blue')), blueTrio.toFixed(3),
+      ...['palm_dL', 'palm_da', 'palm_db'].map((k) => median(cold.map((r) => +r[k]).filter(Number.isFinite)) ?? 0).map((v) => (+v).toFixed(3)),
+    ].join(','));
+  }
+};
 
 for (const p of people) {
   const row = { id: p.id, skin: p.skin, light: p.lightName, age: p.age, hand: p.handSize < 0.9 ? 'small' : p.handSize > 1.1 ? 'large' : 'medium', stiff: p.stiff };
@@ -336,7 +364,13 @@ for (const p of people) {
   // Raynaud's: people with Raynaud's record one episode in episode mode; healthy people record a cold hand that does not change.
   reseed(p.id, 1);
   const ideal = analyzeColorRecording(colorRows(p, true), [{ type: 'warm_start', t: '45' }], null);
-  const real = analyzeColorRecording(colorRows(p, false), [{ type: 'warm_start', t: '45' }], null);
+  const realRows = colorRows(p, false);
+  const t0 = performance.now();
+  const real = analyzeColorRecording(realRows, [{ type: 'warm_start', t: '45' }], null);
+  bench.ms += performance.now() - t0;
+  bench.samples += realRows.length;
+  bench.recordings += 1;
+  if (featRows && real.ok) fingerFeatures(p, real);
   reseed(p.id, 2);
   const perfectR = raynaudAnswers(p, false);
   const realisticR = raynaudAnswers(p, true);
@@ -496,3 +530,9 @@ console.log(lines.join('\n'));
 const outArg = process.argv.indexOf('--out');
 const outPath = outArg > 0 ? process.argv[outArg + 1] : N === 50 ? new URL('./population-results.json', import.meta.url) : null;
 if (!process.argv.includes('--no-save') && outPath) writeFileSync(outPath, JSON.stringify({ seed: BASE_SEED, scope: 'Synthetic people and skin optics; reference is the app criteria with perfect information, not clinical diagnosis.', summary, people: results }, null, 2) + '\n');
+
+if (featRows) writeFileSync(process.argv[featArg + 1], featRows.join('\n') + '\n');
+if (process.argv.includes('--bench')) {
+  const frames = bench.samples / 5;
+  console.error(`color analysis: ${bench.recordings} recordings, ${frames} frames in ${(bench.ms / 1000).toFixed(2)} s = ${Math.round(frames / (bench.ms / 1000))} frames/s, ${(bench.ms / bench.recordings).toFixed(2)} ms per recording (single thread)`);
+}
