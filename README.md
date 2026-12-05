@@ -29,8 +29,10 @@ The summary is generated from the table, for example: *"5 of 7 carpal tunnel fea
 | Condition | Criteria used | What the camera measures |
 | --- | --- | --- |
 | Raynaud's phenomenon | International consensus criteria (Maverakis et al. 2014): cold sensitivity + white/blue color change, then at least 3 of 7 supporting features. Secondary-cause signs from the Merck Manual. | Color phases (white, blue, red) per finger, number of fingers involved, whether the thumb is spared, whether the border is sharp (tip changes, finger base does not), and recovery time after rewarming |
-| Trigger finger | Green grades I to IV | Catching (a stop then a snap while opening the fist), whether each finger and the thumb fully straighten and fully bend (largest and smallest joint angle) |
-| Carpal tunnel syndrome | CTS-6 (score of 12 or more of 26 = likely) and NHS urgent signs | Thumb reach (opposition) test: can the thumb touch each fingertip. Phalen, Tinel and two-point tests are guided self-tests. |
+| Trigger finger | Green grades I to IV (Green's Operative Hand Surgery) | Catching (a stop then a snap while opening the fist), whether each finger and the thumb fully straighten and fully bend (largest and smallest joint angle) |
+| Carpal tunnel syndrome | CTS-6 (Graham et al. 2006; score of 12 or more of 26 = likely) and NHS urgent signs | Thumb reach (opposition) test: can the thumb touch each fingertip. Phalen, Tinel and two-point tests are guided self-tests. |
+
+The criteria come from the sources in [References](#references). Camera thresholds (angles, color change, timing) are not from these sources: they are engineering values set and tested in this project.
 
 ## The assistant ("Ask a question")
 
@@ -175,6 +177,24 @@ The whole pilot in one document: [pilot-report-2026.pdf](docs/validation/report-
 - Self-done Phalen, Tinel and two-point tests are less reliable than when a clinician does them.
 - On darker skin the camera can miss a blue phase under indoor light (simulation: 7–8 of 10 on Fitzpatrick VI, 10 of 10 on I–IV). Dim light is not scored at all.
 - Do not expose hands to cold on purpose to get a result.
+
+## References
+
+Clinical criteria used to turn answers and camera measurements into a result:
+
+1. **Raynaud's phenomenon.** Maverakis E, Patel F, Kronenberg DG, et al. International consensus criteria for the diagnosis of Raynaud's phenomenon. *J Autoimmun.* 2014;48–49:60–65. [doi:10.1016/j.jaut.2014.01.020](https://doi.org/10.1016/j.jaut.2014.01.020) (free full text: [PMC4018202](https://pmc.ncbi.nlm.nih.gov/articles/PMC4018202))
+2. **Carpal tunnel syndrome (CTS-6).** Graham B, Regehr G, Naglie G, Wright JG. Development and validation of diagnostic criteria for carpal tunnel syndrome. *J Hand Surg Am.* 2006;31(6):919–924. [doi:10.1016/j.jhsa.2006.03.005](https://doi.org/10.1016/j.jhsa.2006.03.005)
+3. **Trigger finger (Green grades).** Green D, Hotchkiss R, Pederson W, Wolfe S. *Green's Operative Hand Surgery.* 5th ed. Churchill Livingstone; 2005.
+
+Supporting sources:
+
+- Raynaud's secondary-cause signs: [Merck Manual Professional, Raynaud phenomenon](https://www.merckmanuals.com/professional/cardiovascular-disorders/peripheral-artery-disorders/raynaud-phenomenon).
+- Green grades summarized with treatment outcomes: Trigger finger: evaluation, management and outcomes. *SurgiColl.* 2023;1(1). [doi:10.58616/surgicoll.00003](https://doi.org/10.58616/surgicoll.00003)
+- CTS-6 reliability across examiners: *J Hand Surg Am.* 2022;47(6):501–506. [doi:10.1016/j.jhsa.2022.01.024](https://doi.org/10.1016/j.jhsa.2022.01.024)
+- Carpal tunnel urgent referral signs: [NHS Scotland referral guidance](https://www.rightdecisions.scot.nhs.uk/borders-ref-help-toolkit/orthopaedic/hand-and-wrist/carpal-tunnel-syndrome).
+- Assistant answers: [NIAMS (NIH)](https://www.niams.nih.gov/health-topics/raynauds-phenomenon) and NHS pages on [Raynaud's](https://www.nhs.uk/conditions/raynauds/), [trigger finger](https://www.nhs.uk/conditions/trigger-finger/) and [carpal tunnel syndrome](https://www.nhs.uk/conditions/carpal-tunnel-syndrome/).
+
+These criteria were written for clinicians examining a patient. The app applies them to the person's own answers and self-tests, which is less reliable.
 
 ## Author
 
